@@ -2,58 +2,57 @@
 
 PSQL="psql --username=freecodecamp --dbname=number_guess -t --no-align -c"
 
-# Prompt for username
+SECRET_NUMBER=$(( RANDOM % 1000 + 1 ))
+NUMBER_OF_GUESSES=0
+
 echo "Enter your username:"
 read USERNAME
 
-# Check if user exists
-USER_DATA=$($PSQL "SELECT user_id, games_played, best_game FROM users WHERE username='$USERNAME';")
+USER_ID=$($PSQL "SELECT user_id FROM users WHERE username='$USERNAME';")
 
-if [[ -z $USER_DATA ]]; then
-  # New user
+if [[ -z $USER_ID ]]
+then
   echo "Welcome, $USERNAME! It looks like this is your first time here."
-  # Insert new user
   INSERT_USER=$($PSQL "INSERT INTO users(username) VALUES('$USERNAME');")
-  GAMES_PLAYED=0
-  BEST_GAME=0
+  USER_ID=$($PSQL "SELECT user_id FROM users WHERE username='$USERNAME';")
 else
-  IFS='|' read USER_ID GAMES_PLAYED BEST_GAME <<< "$USER_DATA"
-  #echo "Welcome back, $USERNAME! You have played $GAMES_PLAYED games, and your best game took $BEST_GAME guesses."
+  GAMES_PLAYED=$($PSQL "SELECT COUNT(*) FROM games WHERE user_id=$USER_ID;")
+  BEST_GAME=$($PSQL "SELECT MIN(guesses) FROM games WHERE user_id=$USER_ID;")
+
+  if [[ -z $BEST_GAME ]]
+  then
+    BEST_GAME=0
+  fi
+
   echo "Welcome back, $USERNAME! You have played $GAMES_PLAYED games, and your best game took $BEST_GAME guesses."
-  #echo ""
 fi
 
-# Generate secret number
-SECRET=$(( RANDOM % 1000 + 1 ))
-NUM_GUESSES=0
-
 echo "Guess the secret number between 1 and 1000:"
+read GUESS
 
-while true; do
-  read GUESS
-  ((NUM_GUESSES++))
-  
-  # Check if input is an integer
-  if ! [[ $GUESS =~ ^[0-9]+$ ]]; then
+while [[ $GUESS -ne $SECRET_NUMBER ]]
+do
+  if ! [[ $GUESS =~ ^[0-9]+$ ]]
+  then
     echo "That is not an integer, guess again:"
+    read GUESS
     continue
   fi
 
-  # Check guess
-  if (( GUESS < SECRET )); then
-    echo "It's higher than that, guess again:"
-  elif (( GUESS > SECRET )); then
+  NUMBER_OF_GUESSES=$((NUMBER_OF_GUESSES + 1))
+
+  if [[ $GUESS -gt $SECRET_NUMBER ]]
+  then
     echo "It's lower than that, guess again:"
   else
-    echo "You guessed it in $NUM_GUESSES tries. The secret number was $SECRET. Nice job!"
-    break
-    #echo ""
-    # Update user stats
-    if [[ $GAMES_PLAYED -eq 0 || $NUM_GUESSES -lt $BEST_GAME ]]; then
-      BEST_GAME=$NUM_GUESSES
-    fi
-    ((GAMES_PLAYED++))
-    $PSQL "UPDATE users SET games_played=$GAMES_PLAYED, best_game=$BEST_GAME WHERE username='$USERNAME';"
-    break
+    echo "It's higher than that, guess again:"
   fi
+
+  read GUESS
 done
+
+NUMBER_OF_GUESSES=$((NUMBER_OF_GUESSES + 1))
+
+INSERT_GAME=$($PSQL "INSERT INTO games(user_id, guesses) VALUES($USER_ID, $NUMBER_OF_GUESSES);")
+
+echo "You guessed it in $NUMBER_OF_GUESSES tries. The secret number was $SECRET_NUMBER. Nice job!"
